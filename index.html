@@ -83,6 +83,7 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <script src="peerjs.min.js"></script>
+<script src="board-config.js"></script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">Your browser does not support the canvas element.</canvas>
@@ -114,7 +115,7 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
   </main>
   <footer>
    <span>Free in your browser · Plays in landscape · Keys: E end turn · R refresh · Esc menu · F11 fullscreen</span>
-   <span class="build">Updated 13 Dec 2026, 05:25 UTC</span>
+   <span class="build">Updated 13 Dec 2026, 05:48 UTC</span>
   </footer>
  </div>
 </div>
@@ -322,6 +323,74 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
  }
 }
 
+// Leaderboard: the game polls window.dbBoard. Opened from Claude it uses the
+// artifact's shared database (one document per signed-in person). On the
+// public website it uses a Supabase project if board-config.js names one.
+{
+ const board = {status: 'checking', rows: [], backend: '', err: ''};
+ let last = '', doFetch = () => {}, doSubmit = () => {};
+ window.dbBoard = {
+  snapshot: () => JSON.stringify(board),
+  refresh: () => doFetch(),
+  submit: json => { last = json; doSubmit(json); }
+ };
+ const clean = r => ({
+  id: String(r.id || '').slice(0, 64), name: String(r.name || '').slice(0, 24),
+  eq: Math.max(0, Math.min(5000, Math.round(+r.eq || 0))), w: Math.max(0, Math.round(+r.w || +r.wins || 0)),
+  l: Math.max(0, Math.round(+r.l || +r.losses || 0)), peak: Math.round(+r.peak || 0)
+ });
+ const inClaude = typeof claude !== 'undefined' && claude && claude.use;
+ if (inClaude) {
+  board.backend = 'claude';
+  (async () => {
+   let db = null, user = null, me = '';
+   try { db = await claude.use('db'); } catch (e) { db = null; }
+   try { user = await claude.use('user'); } catch (e) { user = null; }
+   if (!db) { board.status = 'off'; return; }
+   try { me = user && user.id ? await user.id() : ''; } catch (e) { me = ''; }
+   const col = db.collection('board');
+   doFetch = () => {};
+   try {
+    col.orderBy('eq', 'desc').limit(100).onSnapshot(snap => {
+     board.rows = snap.docs.map(d => Object.assign(clean(d.data() || {}), {id: d.id}));
+     board.me = me;
+     board.status = 'ready';
+    }, e => { board.status = 'error'; board.err = String(e && e.message || e); });
+   } catch (e) { board.status = 'error'; board.err = String(e && e.message || e); }
+   doSubmit = json => {
+    if (!me) return;
+    try {
+     const r = clean(JSON.parse(json));
+     db.doc('board/' + me).set({name: r.name, eq: r.eq, w: r.w, l: r.l, peak: r.peak}).catch(e => { board.err = String(e && e.message || e); });
+    } catch (e) {}
+   };
+   if (last) doSubmit(last);
+  })();
+ } else {
+  const cfg = window.DB_BOARD || {};
+  if (!cfg.supabaseUrl || !cfg.anonKey) {
+   board.status = 'setup';
+  } else {
+   board.backend = 'supabase';
+   const base = String(cfg.supabaseUrl).replace(/\/+$/, '') + '/rest/v1/';
+   const hdr = {apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey, 'Content-Type': 'application/json'};
+   doFetch = () => fetch(base + 'leaderboard?select=id,name,eq,wins,losses,peak&order=eq.desc&limit=100', {headers: hdr, cache: 'no-store'})
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
+    .then(rows => { board.rows = (Array.isArray(rows) ? rows : []).map(clean); board.status = 'ready'; board.err = ''; })
+    .catch(e => { board.status = 'error'; board.err = String(e && e.message || e); });
+   doSubmit = json => {
+    let r; try { r = JSON.parse(json); } catch (e) { return; }
+    const c = clean(r);
+    fetch(base + 'rpc/submit_score', {method: 'POST', headers: hdr, body: JSON.stringify({
+     p_id: c.id, p_secret: String(r.secret || '').slice(0, 64), p_name: c.name, p_eq: c.eq, p_wins: c.w, p_losses: c.l, p_peak: c.peak
+    })}).then(r => { if (!r.ok) return r.text().then(t => { board.err = t.slice(0, 200); }); }).then(() => doFetch()).catch(() => {});
+   };
+   doFetch();
+   setInterval(() => { if (!document.hidden) doFetch(); }, 30000);
+  }
+ }
+}
+
 // The engine binary is split in two parts to fit the host's file size limit.
 // This shim rejoins them as a single streamed response for the Godot loader.
 {
@@ -368,7 +437,7 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
 <script src="index.js"></script>
 <script>
 {
- const CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 10100624, "index.wasm": 35376909}, "focusCanvas": true, "gdextensionLibs": []};
+ const CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 10120528, "index.wasm": 35376909}, "focusCanvas": true, "gdextensionLibs": []};
  const fill = document.getElementById('fill');
  const status = document.getElementById('status');
  const play = document.getElementById('play');
