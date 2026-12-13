@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>The Dealbreaker</title>
+<meta name="claude:search" content="The Dealbreaker is a business negotiation roguelike card game playable in the browser. Buy business problems from a market, argue your case in typed chat against counterparts who look for every reason your solution is wrong, collect upgrade cards and race an AI rival to solve five deals first. Dark navy and gold card-game look, similar in spirit to deck-building roguelikes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,700&family=IBM+Plex+Mono:wght@500;600&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#07090f;color:#efe6d2;overflow:hidden;font:16px/1.5 Manrope,system-ui,sans-serif}
+#canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none;background:#07090f}
+#gate{position:fixed;inset:0;overflow-y:auto;transition:opacity .6s;
+ background:
+  radial-gradient(ellipse 70% 55% at 50% -5%,#2a3554cc 0%,transparent 70%),
+  radial-gradient(ellipse 60% 50% at 80% 60%,#1d3a3044 0%,transparent 70%),
+  repeating-linear-gradient(90deg,#ffffff05 0 1px,transparent 1px 46px),
+  linear-gradient(#0b1220,#07090f 70%)}
+#gate.gone{opacity:0;pointer-events:none}
+#gate::after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,#000a 100%)}
+.wrap{position:relative;z-index:1;min-height:100%;display:grid;grid-template-rows:1fr auto;max-width:1240px;margin:0 auto;padding:40px 48px 22px}
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:40px;align-items:center}
+.eyebrow{font:600 12px/1 "IBM Plex Mono",ui-monospace,monospace;letter-spacing:.22em;text-transform:uppercase;color:#c9a85c;display:flex;align-items:center;gap:12px}
+.eyebrow::before{content:"";width:28px;height:1px;background:#c9a85c}
+h1{margin:18px 0 0;font:700 clamp(44px,7.4vw,96px)/.92 Fraunces,Georgia,serif;letter-spacing:-.01em;color:#e8d196;
+ background:linear-gradient(180deg,#f5e6b8 0%,#d8b867 55%,#a8873f 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+ filter:drop-shadow(0 6px 18px #0008)}
+h1 small{display:block;font:600 clamp(18px,2vw,26px)/1 Fraunces,Georgia,serif;letter-spacing:.32em;margin-bottom:8px;-webkit-text-fill-color:#efe6d2}
+.rule{width:min(380px,70%);height:1px;margin:22px 0;background:linear-gradient(90deg,#c9a85c,transparent)}
+.lede{margin:0;max-width:520px;font-size:clamp(16px,1.35vw,19px);color:#cfc6b2}
+.feats{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:12px;max-width:540px}
+.feats li{display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;color:#b9b2a2;font-size:15px}
+.feats b{color:#efe6d2;font-weight:700}
+.ic{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font:700 15px/1 Fraunces,serif;color:#14110a;
+ background:linear-gradient(#e8d196,#b8964c);box-shadow:inset 0 1px #fff8,0 4px 12px #0006}
+.ic.g{background:linear-gradient(#8fe0b8,#3f9a70)}.ic.b{background:linear-gradient(#9cc0f0,#4e78b8)}
+.cta{margin-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:16px}
+.load{flex:1 1 260px;max-width:340px}
+.bar{height:6px;background:#ffffff14;border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#a8873f,#f0d590);transition:width .2s;box-shadow:0 0 12px #e8d19688}
+#status{margin-top:8px;font:500 13px/1.4 "IBM Plex Mono",ui-monospace,monospace;color:#8d8778;min-height:18px}
+button{font:700 18px Manrope,sans-serif;color:#14110a;background:linear-gradient(#f0d590,#c9a85c 55%,#a8873f);border:0;border-radius:12px;
+ padding:16px 54px;min-height:52px;cursor:pointer;letter-spacing:.02em;
+ box-shadow:0 10px 30px #c9a96144,inset 0 1px #fffa,inset 0 -2px #0002;transition:transform .15s,box-shadow .15s}
+button:hover{transform:translateY(-2px);box-shadow:0 14px 36px #c9a96166,inset 0 1px #fffa,inset 0 -2px #0002}
+button:focus-visible{outline:3px solid #efe6d2;outline-offset:3px}
+button[hidden]{display:none}
+button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #efe6d255;padding:14px 26px}
+.fan{position:relative;height:460px}
+.c{position:absolute;left:50%;top:50%;width:200px;height:286px;margin:-143px 0 0 -100px;border-radius:14px;
+ background:radial-gradient(circle at 50% 58%,#0000 0 38px,#14213d0d 39px 40px,#0000 41px 52px,#14213d0b 53px 54px,#0000 55px),linear-gradient(165deg,#f6efdf,#e2d4b4);
+ box-shadow:0 30px 60px #000a,0 0 0 1px #0003,inset 0 0 0 6px #f6efdf,inset 0 0 0 7px #c9a85c88;
+ color:#17213a;overflow:hidden;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.c .hd{height:40px;padding:12px 16px 0;font:600 10px/1 "IBM Plex Mono",monospace;letter-spacing:.16em;color:#fff;text-transform:uppercase}
+.c h3{margin:14px 16px 0;font:700 22px/1.05 Fraunces,Georgia,serif}
+.c p{margin:8px 16px 0;font-size:12px;line-height:1.35;color:#4c566c}
+.c .ft{position:absolute;left:12px;right:12px;bottom:12px;padding:10px 10px 8px;border-radius:9px;background:#17213a12;display:flex;justify-content:space-between;align-items:end}
+.c .ft small{display:block;font:600 8px/1 "IBM Plex Mono",monospace;letter-spacing:.14em;color:#4c566c;margin-bottom:4px}
+.c .ft b{font:700 24px/1 Fraunces,serif;color:#2e7d5b}
+.c .ft em{font:italic 700 17px/1 Fraunces,serif;color:#b8453f}
+.c1{transform:translate(-150px,30px) rotate(-14deg)}.c1 .hd{background:linear-gradient(#5b86c9,#3f659f)}
+.c2{transform:translate(0,-8px) rotate(-2deg);z-index:2}.c2 .hd{background:linear-gradient(#d07a47,#b05e30)}
+.c3{transform:translate(150px,34px) rotate(11deg)}.c3 .hd{background:linear-gradient(#4fa37c,#2e7d5b)}
+.fan:hover .c1{transform:translate(-175px,24px) rotate(-17deg)}.fan:hover .c3{transform:translate(175px,26px) rotate(14deg)}.fan:hover .c2{transform:translate(0,-22px) rotate(-1deg)}
+.stamp{position:absolute;right:6%;bottom:6%;z-index:3;transform:rotate(-12deg);border:3px solid #b8453f;color:#b8453f;border-radius:8px;
+ padding:6px 14px;font:800 20px/1 Manrope,sans-serif;letter-spacing:.18em;background:#f6efdfcc;box-shadow:0 6px 16px #0006}
+footer{margin-top:28px;padding-top:16px;border-top:1px solid #ffffff12;display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:space-between;font-size:12.5px;color:#6f6a5f}
+footer .build{color:#8a7440;font-family:"IBM Plex Mono",monospace;letter-spacing:.04em}
+.err{color:#e07a6f}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #efe6d255;padding:14px 28px}
+#rotate{position:fixed;inset:0;z-index:10;display:none;place-items:center;padding:28px;text-align:center;background:#07090f}
+#rotate.on{display:grid}
+.phone{width:64px;height:108px;margin:0 auto 26px;border:4px solid #d8b867;border-radius:14px;position:relative;animation:turn 2.4s ease-in-out infinite}
+.phone::after{content:"";position:absolute;left:50%;bottom:7px;width:14px;height:4px;margin-left:-7px;border-radius:2px;background:#d8b867}
+@keyframes turn{0%,20%{transform:rotate(0)}50%,80%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+#rotate h2{margin:0;font:700 28px/1.15 Fraunces,Georgia,serif;color:#d8b867}
+@media (max-width:900px){.hero{grid-template-columns:1fr}.fan{display:none}.wrap{padding:28px 24px 16px}}
+@media (max-height:560px){.fan{display:none}.hero{grid-template-columns:1fr}.wrap{padding:16px 24px 10px}h1{font-size:40px;margin-top:8px}
+ .rule{margin:10px 0}.feats{display:none}.cta{margin-top:14px}button{padding:10px 36px;min-height:44px}footer{margin-top:10px;padding-top:8px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script src="peerjs.min.js"></script>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Your browser does not support the canvas element.</canvas>
+<div id="gate">
+ <div class="wrap">
+  <main class="hero">
+   <section>
+    <div class="eyebrow">A business negotiation roguelike</div>
+    <h1><small>THE</small>Dealbreaker</h1>
+    <div class="rule"></div>
+    <p class="lede">Buy business problems off a shared market, then talk your way to a deal. Solve five before your rival does.</p>
+    <ul class="feats">
+     <li><span class="ic">$</span><span><b>Buy the right problems.</b> Every turn, pick the deals your hand of solve cards can actually crack.</span></li>
+     <li><span class="ic b">&ldquo;</span><span><b>Argue, don't roll.</b> Type your case; the other side hunts for every reason your solution won't work.</span></li>
+     <li><span class="ic g">&#8644;</span><span><b>Race an AI or a friend.</b> Host an online match and send them the code.</span></li>
+    </ul>
+    <div class="cta">
+     <button id="play" hidden>Play now</button>
+     <div class="load" id="load"><div class="bar"><i id="fill"></i></div><div id="status">Loading…</div></div>
+     <button id="full" class="ghost" hidden>Fullscreen landscape</button>
+    </div>
+   </section>
+   <div class="fan" aria-hidden="true">
+    <div class="c c1"><div class="hd">Investors</div><h3>The Angry Investor</h3><p>Your largest backer hated the quarter. They want a plan by Friday.</p><div class="ft"><div><small>REWARD</small><b>$31</b></div><div><small>DIFFICULTY</small><em>Fair</em></div></div></div>
+    <div class="c c2"><div class="hd">Competition</div><h3>Copycat Startup</h3><p>A two-person startup cloned your product and undercut you by forty percent.</p><div class="ft"><div><small>REWARD</small><b>$23</b></div><div><small>DIFFICULTY</small><em>Easy</em></div></div></div>
+    <div class="c c3"><div class="hd">Finance</div><h3>Cash Flow Crunch</h3><p>Invoices are due; customers haven't paid. The bank wants answers.</p><div class="ft"><div><small>REWARD</small><b>$59</b></div><div><small>DIFFICULTY</small><em>Tough</em></div></div></div>
+    <div class="stamp">DEAL CLOSED</div>
+   </div>
+  </main>
+  <footer>
+   <span>Free in your browser · Plays in landscape · Keys: E end turn · R refresh · Esc menu · F11 fullscreen</span>
+   <span class="build">Updated 13 Dec 2026, 03:47 UTC</span>
+  </footer>
+ </div>
+</div>
+<div id="rotate" role="dialog" aria-label="Turn your device">
+ <div>
+  <div class="phone"></div>
+  <h2>Turn your phone sideways</h2>
+  <p>The Dealbreaker is played in landscape.</p>
+  <div class="row"><button id="rfull">Fullscreen landscape</button><button id="rskip" class="ghost">Continue anyway</button></div>
+ </div>
+</div>
+<script>
+// Landscape: on a touch device held upright, ask to turn it, and offer
+// fullscreen with the orientation locked to landscape where the browser allows.
+{
+ const rot = document.getElementById('rotate');
+ const touch = matchMedia('(pointer: coarse)');
+ const portrait = matchMedia('(orientation: portrait)');
+ let skipped = false;
+ const update = () => rot.classList.toggle('on', touch.matches && portrait.matches && !skipped);
+ const landscape = async () => {
+  try {
+   if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+  } catch (e) {}
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
+  update();
+ };
+ document.getElementById('rfull').addEventListener('click', landscape);
+ document.getElementById('rskip').addEventListener('click', () => { skipped = true; update(); });
+ const full = document.getElementById('full');
+ full.hidden = !touch.matches;
+ full.addEventListener('click', landscape);
+ portrait.addEventListener('change', update);
+ touch.addEventListener('change', update);
+ update();
+}
+
+// The negotiation table: Claude plays the counterpart through the page's
+// `sample` capability. The game polls window.dbTalk (see talk_brain.gd).
+{
+ const results = {};
+ const talk = {status: 'checking'};
+ talk.ask = (id, prompt) => {
+  if (talk.status !== 'ready') { results[id] = JSON.stringify({ok: false}); return; }
+  talk.sample(prompt, {modelTier: 'quick', cache: false})
+   .then(r => { results[id] = JSON.stringify({ok: true, text: (r && r.text) || ''}); })
+   .catch(e => {
+    if (e && e.code === 'not_granted') talk.status = 'off';
+    results[id] = JSON.stringify({ok: false});
+   });
+ };
+ talk.take = id => { const v = results[id] || ''; if (v) delete results[id]; return v; };
+ window.dbTalk = talk;
+ (async () => {
+  if (typeof claude === 'undefined' || !claude.use) { talk.status = 'off'; return; }
+  let s = null;
+  try { s = await claude.use('sample'); } catch (e) { s = null; }
+  if (!s) { talk.status = 'off'; return; }
+  talk.sample = s;
+  talk.status = 'ready';
+ })();
+}
+
+// Online Versus: the game polls window.dbNet. Every player shares one small
+// object (lobby state, the shared market, race stats and the negotiation chat).
+// Opened from Claude, it uses the artifact's live room. On the public website it
+// connects browsers directly (WebRTC via PeerJS): the host gets a match code and
+// the rival dials it. Nothing is stored.
+{
+ const net = {status: 'connecting', me: '', peers: [], transport: '', code: ''};
+ const names = {};
+ let pending = null;
+ const inClaude = typeof claude !== 'undefined' && claude && claude.use;
+ window.dbNet = {
+  snapshot: () => JSON.stringify(net),
+  setPresence: json => { try { pending = JSON.parse(json); flush(); } catch (e) {} },
+  dial: code => dial(code)
+ };
+ let flush = () => {}, dial = () => {};
+ if (inClaude) {
+  net.transport = 'room';
+  let room = null, user = null;
+  flush = () => {
+   if (room && pending) {
+    const d = pending; pending = null;
+    room.presence({dl: d}).catch(() => {});
+   }
+  };
+  const render = peers => {
+   net.peers = peers.map(p => ({
+    peer: p.peer, sameTab: !!p.sameTab, guest: !!p.guest,
+    name: (p.by && names[p.by]) || '',
+    dl: (p.presence && typeof p.presence.dl === 'object' && p.presence.dl) || {}
+   }));
+   const mine = peers.find(p => p.sameTab);
+   if (mine) net.me = mine.peer;
+  };
+  const resolveNames = async peers => {
+   if (!user || !user.profiles) return;
+   const ids = [...new Set(peers.map(p => p.by).filter(Boolean))].filter(id => !(id in names));
+   if (!ids.length) return;
+   try {
+    const ps = await user.profiles(ids);
+    for (const id of ids) names[id] = (ps && ps[id] && ps[id].name) || '';
+    if (room) render(room.peers());
+   } catch (e) {}
+  };
+  (async () => {
+   try { room = await claude.use('room'); } catch (e) { room = null; }
+   if (!room) { net.status = 'unavailable'; return; }
+   try { user = await claude.use('user'); } catch (e) { user = null; }
+   const dead = () => { net.status = 'unavailable'; };
+   room.onConnection(c => { net.status = c ? 'online' : 'connecting'; if (c) flush(); }, dead);
+   room.onPeers(ch => { render(ch.peers); resolveNames(ch.peers); }, dead);
+   flush();
+  })();
+ } else {
+  // Direct connections. Our id is "dealbreaker2-" + a short code; the code is
+  // what the host reads out to their rival.
+  net.transport = 'direct';
+  const PREFIX = 'dealbreaker2-';
+  const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ALPHA[b % ALPHA.length]).join('');
+  const conns = {};   // peer id -> {conn, dl}
+  let mine = {}, peer = null, tries = 0;
+  const q = new URLSearchParams(location.search);
+  const opts = {debug: 0};
+  if (q.get('peerhost')) {  // tests: a local signalling server
+   const [h, port] = q.get('peerhost').split(':');
+   Object.assign(opts, {host: h, port: +port || 9000, path: '/', secure: false});
+  }
+  const render = () => {
+   net.peers = [{peer: net.me, sameTab: true, guest: false, name: '', dl: mine}]
+    .concat(Object.entries(conns).filter(([, c]) => c.open).map(([id, c]) => ({peer: id, sameTab: false, guest: false, name: '', dl: c.dl || {}})));
+  };
+  const send = c => { try { c.conn.send(JSON.stringify({p: mine})); } catch (e) {} };
+  flush = () => {
+   if (!pending) return;
+   const d = pending; pending = null;
+   const changed = JSON.stringify(d) !== JSON.stringify(mine);
+   mine = d;
+   if (changed) for (const c of Object.values(conns)) if (c.open) send(c);
+   render();
+  };
+  const attach = conn => {
+   const c = conns[conn.peer] = {conn, dl: {}, open: false, seen: Date.now()};
+   conn.on('open', () => { c.open = true; c.seen = Date.now(); send(c); render(); });
+   conn.on('data', raw => {
+    if (typeof raw !== 'string' || raw.length > 200000) return;
+    c.seen = Date.now();
+    try {
+     const m = JSON.parse(raw);
+     if (m && m.bye) { try { conn.close(); } catch (e) {} delete conns[conn.peer]; render(); return; }
+     if (m && typeof m.p === 'object' && m.p) { c.dl = m.p; render(); }
+    } catch (e) {}
+   });
+   const gone = () => { if (conns[conn.peer] === c) delete conns[conn.peer]; render(); };
+   conn.on('close', gone);
+   conn.on('error', gone);
+  };
+  dial = code => {
+   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+   if (!peer || !code || code === net.code) return;
+   const id = PREFIX + code;
+   if (conns[id] && conns[id].open) return;
+   attach(peer.connect(id, {reliable: true, serialization: 'raw'}));
+  };
+  const start = () => {
+   if (typeof Peer === 'undefined') { net.status = 'unavailable'; return; }
+   const code = newCode();
+   peer = new Peer(PREFIX + code, opts);
+   peer.on('open', id => { net.me = id; net.code = code; net.status = 'online'; tries = 0; render(); });
+   peer.on('connection', attach);
+   peer.on('disconnected', () => { net.status = 'connecting'; try { peer.reconnect(); } catch (e) {} });
+   peer.on('error', e => {
+    const t = e && e.type;
+    if (t === 'peer-unavailable') {  // nobody hosts that code
+     const id = String(e.message || '').split(' ').pop();
+     for (const k of Object.keys(conns)) if (!conns[k].open && (k === id || !id)) delete conns[k];
+     net.miss = (net.miss || 0) + 1;
+     render();
+     return;
+    }
+    if (t === 'unavailable-id' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
+     net.status = tries < 6 ? 'connecting' : 'unavailable';
+     try { peer.destroy(); } catch (x) {}
+     if (tries++ < 6) setTimeout(start, 1500 * tries);
+    }
+   });
+  };
+  // Heartbeat: a closed tab does not always close its connection, so resend
+  // our state every 2 s and drop anyone silent for 9 s.
+  setInterval(() => {
+   const now = Date.now();
+   for (const [id, c] of Object.entries(conns)) {
+    if (c.open) send(c);
+    if (now - c.seen > 9000) { try { c.conn.close(); } catch (e) {} delete conns[id]; }
+   }
+   render();
+  }, 2000);
+  addEventListener('pagehide', () => {
+   for (const c of Object.values(conns)) if (c.open) { try { c.conn.send(JSON.stringify({bye: 1})); } catch (e) {} }
+  });
+  start();
+ }
+}
+
+// The engine binary is split in two parts to fit the host's file size limit.
+// This shim rejoins them as a single streamed response for the Godot loader.
+{
+ const MAP = {'index.wasm': ['engine-1.wasm', 'engine-2.wasm'], 'index.pck': null};
+ const realFetch = window.fetch.bind(window);
+ window.fetch = function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  const key = Object.keys(MAP).find(k => url === k || url.endsWith('/' + k));
+  if (!key) return realFetch(input, Object.assign({cache: 'no-cache'}, init || {}));
+  if (key === 'index.pck') {
+   // Unwrap the custom section "pck" from the wasm container.
+   return realFetch('game-data.wasm', {cache: 'no-cache'}).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('game data ' + r.status))).then(buf => {
+    const u = new Uint8Array(buf);
+    let i = 9;
+    const leb = () => { let n = 0, s = 0, b; do { b = u[i++]; n += (b & 0x7f) * 2 ** s; s += 7; } while (b & 0x80); return n; };
+    leb();
+    const nl = leb(); i += nl;
+    return new Response(u.subarray(i), {status: 200, headers: {'Content-Type': 'application/octet-stream'}});
+   });
+  }
+  const parts = MAP[key];
+  return Promise.all(parts.map(p => realFetch(p, {cache: 'no-cache'}))).then(rs => {
+   const bad = rs.find(r => !r.ok);
+   if (bad) return new Response(null, {status: bad.status});
+   let i = 0, reader = null;
+   const body = new ReadableStream({
+    async pull(c) {
+     for (;;) {
+      if (!reader) {
+       if (i >= rs.length) { c.close(); return; }
+       reader = rs[i++].body.getReader();
+      }
+      const {done, value} = await reader.read();
+      if (done) { reader = null; continue; }
+      c.enqueue(value); return;
+     }
+    }
+   });
+   return new Response(body, {status: 200, headers: {'Content-Type': 'application/wasm'}});
+  });
+ };
+}
+</script>
+<script src="index.js"></script>
+<script>
+{
+ const CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 10088384, "index.wasm": 35376909}, "focusCanvas": true, "gdextensionLibs": []};
+ const fill = document.getElementById('fill');
+ const status = document.getElementById('status');
+ const play = document.getElementById('play');
+ const gate = document.getElementById('gate');
+ const mb = n => (n / 1048576).toFixed(1);
+ const fail = e => {
+  status.className = 'err';
+  status.textContent = 'Could not start the game: ' + (e && e.message ? e.message : e);
+  console.error(e);
+ };
+ const missing = Engine.getMissingFeatures({threads: false});
+ if (missing.length) {
+  fail('this browser is missing ' + missing.join(', ') + '. Try a recent Chrome, Edge or Firefox.');
+ } else {
+  CONFIG.onProgress = (cur, total) => {
+   if (total > 0) {
+    fill.style.width = (100 * cur / total).toFixed(1) + '%';
+    status.textContent = 'Loading ' + mb(cur) + ' / ' + mb(total) + ' MB';
+   } else {
+    status.textContent = 'Loading ' + mb(cur) + ' MB';
+   }
+  };
+  CONFIG.args = ['--main-pack', 'index.pck'];
+  const engine = new Engine(CONFIG);
+  Promise.all([engine.init('index'), engine.preloadFile('index.pck', 'index.pck')]).then(() => {
+   fill.style.width = '100%';
+   status.textContent = 'Ready.';
+   document.getElementById('load').hidden = true;
+   play.hidden = false;
+   play.focus();
+   play.addEventListener('click', () => {
+    play.disabled = true;
+    status.textContent = 'Starting…';
+    engine.start().then(() => {
+     gate.classList.add('gone');
+     document.getElementById('canvas').focus();
+    }, fail);
+   }, {once: true});
+  }, fail);
+ }
+}
+</script>
+</body>
+</html>
