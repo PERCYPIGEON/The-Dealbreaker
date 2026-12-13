@@ -115,7 +115,7 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
   </main>
   <footer>
    <span>Free in your browser · Plays in landscape · Keys: E end turn · R refresh · Esc menu · F11 fullscreen</span>
-   <span class="build">Updated 13 Dec 2026, 06:47 UTC</span>
+   <span class="build">Updated 13 Dec 2026, 07:03 UTC</span>
   </footer>
  </div>
 </div>
@@ -240,7 +240,20 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
   const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ALPHA[b % ALPHA.length]).join('');
   const conns = {};   // peer id -> {conn, dl}
-  let mine = {}, peer = null, tries = 0;
+  let mine = {}, peer = null, tries = 0, taken = false;
+  // Our code doubles as our friend code, so it is kept between visits. A second
+  // tab, which can't take the same id, gets a temporary one.
+  let saved = '';
+  try { saved = localStorage.getItem('dealbreaker.code') || ''; } catch (e) {}
+  if (!/^[A-Z0-9]{5,8}$/.test(saved)) {
+   saved = newCode();
+   try { localStorage.setItem('dealbreaker.code', saved); } catch (e) {}
+  }
+  net.reach = {};      // friend code -> 'online' | 'offline' | 'checking'
+  net.invites = [];    // [{id, code, name, eq, t}] invitations to us
+  net.replies = [];    // [{code, accept}] answers to our invitations
+  const outbox = {};   // peer id -> [messages waiting for the connection to open]
+  const codeOf = id => String(id || '').startsWith(PREFIX) ? String(id).slice(PREFIX.length) : '';
   const q = new URLSearchParams(location.search);
   const opts = {debug: 0};
   if (q.get('peerhost')) {  // tests: a local signalling server
@@ -262,30 +275,69 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
   };
   const attach = conn => {
    const c = conns[conn.peer] = {conn, dl: {}, open: false, seen: Date.now()};
-   conn.on('open', () => { c.open = true; c.seen = Date.now(); send(c); render(); });
+   conn.on('open', () => {
+    c.open = true; c.seen = Date.now(); send(c);
+    const cd = codeOf(conn.peer); if (cd) net.reach[cd] = 'online';
+    for (const m of outbox[conn.peer] || []) { try { conn.send(m); } catch (e) {} }
+    delete outbox[conn.peer];
+    render();
+   });
    conn.on('data', raw => {
     if (typeof raw !== 'string' || raw.length > 200000) return;
     c.seen = Date.now();
     try {
      const m = JSON.parse(raw);
      if (m && m.bye) { try { conn.close(); } catch (e) {} delete conns[conn.peer]; render(); return; }
+     if (m && m.inv && typeof m.inv === 'object') {
+      const cd = codeOf(conn.peer);
+      if (cd && !net.invites.some(x => x.code === cd)) {
+       net.invites.push({id: cd + ':' + Date.now(), code: cd, name: String(m.inv.name || '').slice(0, 24), eq: Math.round(+m.inv.eq || 0), t: Date.now()});
+       if (net.invites.length > 5) net.invites.shift();
+      }
+      return;
+     }
+     if (m && m.invr && typeof m.invr === 'object') {
+      const cd = codeOf(conn.peer);
+      if (cd) net.replies.push({code: cd, accept: !!m.invr.accept});
+      return;
+     }
      if (m && typeof m.p === 'object' && m.p) { c.dl = m.p; render(); }
     } catch (e) {}
    });
-   const gone = () => { if (conns[conn.peer] === c) delete conns[conn.peer]; render(); };
+   const gone = () => {
+    if (conns[conn.peer] === c) delete conns[conn.peer];
+    const cd = codeOf(conn.peer); if (cd && net.reach[cd] === 'online') net.reach[cd] = 'offline';
+    render();
+   };
    conn.on('close', gone);
    conn.on('error', gone);
   };
   dial = code => {
    code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-   if (!peer || !code || code === net.code) return;
+   if (!peer || !code || code === net.code) return null;
    const id = PREFIX + code;
-   if (conns[id] && conns[id].open) return;
+   if (conns[id]) return conns[id];
+   if (net.reach[code] !== 'online') net.reach[code] = 'checking';
    attach(peer.connect(id, {reliable: true, serialization: 'raw'}));
+   return conns[id];
   };
+  const sendTo = (code, msg) => {
+   const c = dial(code);
+   if (!c) return;
+   const raw = JSON.stringify(msg);
+   if (c.open) { try { c.conn.send(raw); } catch (e) {} }
+   else (outbox[c.conn.peer] = outbox[c.conn.peer] || []).push(raw);
+  };
+  window.dbNet.ping = json => { try { for (const cd of JSON.parse(json)) dial(cd); } catch (e) {} };
+  window.dbNet.invite = (code, json) => { try { sendTo(code, {inv: JSON.parse(json)}); } catch (e) {} };
+  window.dbNet.answer = (code, accept) => {
+   net.invites = net.invites.filter(x => x.code !== code);
+   sendTo(code, {invr: {accept: !!accept}});
+  };
+  window.dbNet.takeReplies = () => { const r = net.replies; net.replies = []; return JSON.stringify(r); };
   const start = () => {
    if (typeof Peer === 'undefined') { net.status = 'unavailable'; return; }
-   const code = newCode();
+   const code = tries === 0 || !taken ? saved : newCode();
    peer = new Peer(PREFIX + code, opts);
    peer.on('open', id => { net.me = id; net.code = code; net.status = 'online'; tries = 0; render(); });
    peer.on('connection', attach);
@@ -294,11 +346,13 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
     const t = e && e.type;
     if (t === 'peer-unavailable') {  // nobody hosts that code
      const id = String(e.message || '').split(' ').pop();
-     for (const k of Object.keys(conns)) if (!conns[k].open && (k === id || !id)) delete conns[k];
+     for (const k of Object.keys(conns)) if (!conns[k].open && (k === id || !id)) { delete conns[k]; delete outbox[k]; }
+     const cd = codeOf(id); if (cd) net.reach[cd] = 'offline';
      net.miss = (net.miss || 0) + 1;
      render();
      return;
     }
+    if (t === 'unavailable-id') taken = true;
     if (t === 'unavailable-id' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
      net.status = tries < 6 ? 'connecting' : 'unavailable';
      try { peer.destroy(); } catch (x) {}
@@ -437,10 +491,38 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
  };
 }
 </script>
+<script>
+// Sound on phones: iPhones mute web audio while the ring/silent switch is on
+// unless the page declares itself as media playback. Do that, and nudge any
+// suspended audio back on at every tap.
+function unlockAudio() {
+ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+ try {
+  const a = document.createElement('audio');
+  a.setAttribute('playsinline', '');
+  a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+  a.loop = false;
+  a.play().catch(() => {});
+ } catch (e) {}
+}
+{
+ const AC = window.AudioContext || window.webkitAudioContext;
+ const live = [];
+ if (AC) {
+  const Wrapped = function (...a) { const c = new AC(...a); live.push(c); return c; };
+  Wrapped.prototype = AC.prototype;
+  window.AudioContext = Wrapped;
+  if (window.webkitAudioContext) window.webkitAudioContext = Wrapped;
+ }
+ const wake = () => { for (const c of live) if (c.state !== 'running') c.resume().catch(() => {}); };
+ for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, wake, {capture: true, passive: true});
+ document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+}
+</script>
 <script src="index.js"></script>
 <script>
 {
- const CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6661440, "index.wasm": 35376909}, "focusCanvas": true, "gdextensionLibs": []};
+ const CONFIG = {"args": [], "canvasResizePolicy": 2, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": false, "fileSizes": {"index.pck": 6680064, "index.wasm": 35376909}, "focusCanvas": true, "gdextensionLibs": []};
  const fill = document.getElementById('fill');
  const status = document.getElementById('status');
  const play = document.getElementById('play');
@@ -472,6 +554,7 @@ button.ghost{background:transparent;color:#efe6d2;box-shadow:inset 0 0 0 1px #ef
    play.hidden = false;
    play.focus();
    play.addEventListener('click', () => {
+    unlockAudio();
     play.disabled = true;
     status.textContent = 'Starting…';
     engine.start().then(() => {
